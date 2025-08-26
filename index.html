@@ -1,0 +1,591 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mapa mental TCCR — árbol con contenidos</title>
+<!-- Tailwind desde CDN (igual que tu XML) -->
+<script src="https://cdn.tailwindcss.com"></script>
+<style>
+  :root {
+    --line:#e5e7eb; --line-dark:#d1d5db; --box:#ffffff; --text:#111827; --muted:#6b7280;
+    --btn:#0197b3;   /* color de botones (superiores y de cada nodo) */
+    --pillName:#e8f1ff;  /* color de la pastilla del TÍTULO (name) */
+--pillDesc:#f4f4f4;  /* color de la pastilla de la DESCRIPCIÓN (desc) */
+  }
+  body { background:#fff; }
+  .mindmap { position: relative; overflow:auto; }
+  .tree { --indent: 32px; }
+  .tree ul { margin:0; padding-left: var(--indent); border-left: 2px solid var(--line); }
+  .tree li { position: relative; margin: 10px 0; list-style:none; }
+  .tree li::before{
+    content:""; position:absolute; left:-2px; top:1.1em; width:20px; height:0;
+    border-top:2px solid var(--line);
+  }
+  /* Pastilla de cada nodo */
+  .node {
+    display:inline-flex; align-items:center; gap:.5rem; flex-wrap:wrap;
+    background: var(--pillName); color: var(--text);
+    border:1px solid #c9c9c9; border-radius: .9rem; padding:.5rem .75rem;
+    box-shadow: 0 2px 10px rgba(0,0,0,0.04);
+    max-width: 46rem;
+  }
+  .node .title { font: 13px/1.25 ui-sans-serif,system-ui,-apple-system,"Segoe UI",Roboto,Arial; }
+  .node .title { cursor: pointer; }
+  /* Botones de cada nodo */
+  .toggle, .info {
+    width: 28px; height: 28px; display:inline-grid; place-items:center; cursor:pointer; flex:0 0 auto;
+    border-radius:.65rem; border:1px solid var(--btn); background: var(--btn); color:#fff;
+    transition: filter .15s ease, transform .05s ease;
+  }
+  .toggle:hover, .info:hover { filter: brightness(0.95); }
+  .toggle:active, .info:active { transform: scale(0.97); }
+  .toggle svg, .info svg { width:16px; height:16px; }
+  .collapsed > ul { display:none; }
+  .tree ul.collapsed { display: none !important; }
+  .muted { opacity:.3; }
+  .highlight { outline: 2px solid #2563eb; outline-offset: 2px; }
+
+  /* Panel de detalle bajo cada nodo */
+  .details {
+    margin:.35rem 0 0 0; padding:.6rem .75rem; border:1px dashed #e5e7eb; border-radius:.75rem;
+    background:var(--pillDesc); /* color de la “pastilla” del desc */
+    font-size:.875rem; color:#1f2937; display:none; max-width: 46rem;
+  }
+  .details.open { display:block; }
+  .details .src { color:#64748b; font-size:.75rem; margin-top:.35rem; }
+
+  .tree ul ul { border-color: var(--line-dark); }
+  #canvas { min-width: 980px; }
+
+  /* Botones superiores (mismo color #0197b3) */
+  .topbtn{
+    background: var(--btn); border:1px solid var(--btn); color:#fff;
+    border-radius:.75rem; padding:.5rem .75rem; font-size:.875rem;
+    transition: filter .15s ease, transform .05s ease;
+  }
+  .topbtn:hover{ filter:brightness(.95); }
+  .topbtn:active{ transform:scale(.98); }
+</style>
+</head>
+<body class="antialiased">
+<header class="w-full border-b border-gray-100">
+  <div class="max-w-6xl mx-auto px-4 py-4 flex flex-col gap-3 md:flex-row md:items-end md:justify-between">
+    <div>
+      <h1 class="text-2xl md:text-3xl font-semibold tracking-tight">Mapa mental — TCCR</h1>
+      <p class="text-sm text-gray-600">Libro: Teoría Cognosistémica de la Construcción Relacional Psicosocial Humana TCCR: Una propuesta teórica unificada para el Trabajo Social (Simunovic, 2025).</p>
+    </div>
+    <div class="flex flex-wrap items-center gap-2">
+      <input id="search" type="search" placeholder="Buscar concepto…" class="rounded-xl border border-gray-200 px-4 py-2 text-sm outline-none focus:ring-2 focus:ring-sky-400" />
+      <button id="expandAll" class="topbtn">Expandir todo</button>
+      <button id="collapseAll" class="topbtn">Contraer todo</button>
+      <button id="reset" class="topbtn">Restablecer</button>
+    </div>
+  </div>
+</header>
+
+<main class="max-w-7xl mx-auto px-2 md:px-4 py-4">
+  <div id="canvas" class="mindmap rounded-2xl border border-gray-100 bg-white p-3">
+    <div id="tree" class="tree"></div>
+  </div>
+  <p class="text-xs text-gray-500 mt-3 px-2">
+    Tip: clic en <span class="font-medium">»</span> para desplegar/plegar; usa el botón <span class="font-medium">i</span> para ver el resumen y la fuente del nodo.
+  </p>
+  <noscript class="text-red-600 text-sm mt-2">Activa JavaScript para ver el mapa.</noscript>
+</main>
+
+<script>
+/* ===== Decodificar entidades (Blogger suele convertir “ ” en &#8220; &#8221;) ===== */
+function decodeEntities(str){ if (!str) return str; const t = document.createElement('textarea'); t.innerHTML = str; return t.value; }
+const dec = decodeEntities;
+
+/* =========================================================
+   1) DATOS (12 temáticas en el orden solicitado)
+   Nota: TODAS las ramas incluyen desc y src
+   ========================================================= */
+const data = {
+  name: "LIBRO: Teoría Cognosistémica de la Construcción Relacional Psicosocial Humana (TCCR)",
+  desc: "Marco propio para comprender y guiar la construcción relacional psicosocial humana mediante sistemas narrativos cognosistémicos que coordinan significados e identidades en múltiples niveles.",
+  src: "Planteamiento general de la TCCR.",
+  children: [
+    { name: "Introducción a la TCCR",
+      desc: "Enfoque relacional y narrativo que integra niveles micro, meso, exo, macro y crono para explicar organización del sentido y la acción.",
+      src: "Introducción general.",
+      children: [
+        { name: "Concepto Central",
+          desc: "Las narrativas se organizan como sistemas cognosistémicos que estructuran significados, regulan prácticas y atraviesan fases de estabilidad-crisis-reorganización (Beta–Alfa–Delta).",
+          src: "Síntesis del enfoque y dinámica del cambio."
+        },
+        { name: "Enfoque Integral",
+          desc: "Articula perspectivas fenomenológicas, hermenéuticas, constructivistas y sistémicas con un marco bioecológico.",
+          src: "Marco teórico integrado."
+        },
+        { name: "Objetivo",
+          desc: "Dotar al Trabajo Social de un cuerpo teórico propio que oriente análisis e intervención sobre narrativas y vínculos.",
+          src: "Necesidad disciplinaria."
+        },
+        { name: "Impacto y Aplicación",
+          desc: "Aplica a familia, organizaciones y comunidad; trabaja con narrativas subyugadas, emergentes y hegemónicas.",
+          src: "Implicancias prácticas."
+        }
+      ]
+    },
+
+    { name: "Fundamentos Ontológicos del Trabajo Social",
+      desc: "Naturaleza relacional del ser humano, interdependencia de fenómenos y agencia transformadora.",
+      src: "Fundamentos ontológicos.",
+      children: [
+        { name: "Naturaleza Social del Ser Humano",
+          desc: "La identidad y el bienestar emergen en interacción y pertenencia.",
+          src: "Fundamentos ontológicos: relacionalidad."
+        },
+        { name: "Interdependencia",
+          desc: "Los procesos se co-determinan en redes y niveles; no son aislables.",
+          src: "Interdependencia sistémica."
+        },
+        { name: "Capacidad de Agencia",
+          desc: "Los sujetos generan, cuestionan y reconfiguran significados y estructuras.",
+          src: "Agencia y transformación."
+        }
+      ]
+    },
+
+    { name: "Necesidad de un Cuerpo Teórico Propio para el Trabajo Social",
+      desc: "Superar la dependencia de marcos externos con un aparato conceptual endógeno coherente con la praxis.",
+      src: "Problematización disciplinaria.",
+      children: [
+        { name: "Limitaciones Marcos Teóricos Externos",
+          desc: "Los ensamblajes importados no cubren la complejidad relacional del campo.",
+          src: "Crítica a marcos externos."
+        },
+        { name: "Diferenciación del Trabajo Social",
+          desc: "Identidad epistemológica y metodológica situada, orientada a justicia social.",
+          src: "Hacia un marco propio."
+        }
+      ]
+    },
+
+    { name: "Enfoques Teóricos Integrados en TCCR",
+      desc: "Conjunto de lentes que nutren el análisis narrativo-relacional.",
+      src: "Marco integrado.",
+      children: [
+        { name: "Construcción de la Realidad",
+          desc: "La realidad social se produce y mantiene mediante prácticas significantes y narrativas institucionalizadas.",
+          src: "Constructivismo social."
+        },
+        { name: "Fenomenología",
+          desc: "Centralidad de la experiencia vivida e intencionalidad del sentido.",
+          src: "Fenomenología."
+        },
+        { name: "Deconstrucción (Derrida)",
+          desc: "Crítica de oposiciones jerárquicas y apertura de resignificaciones.",
+          src: "Deconstructivismo."
+        },
+        { name: "Hermenéutica",
+          desc: "Comprensión interpretativa situada (tradición, lenguaje, historicidad).",
+          src: "Hermenéutica."
+        },
+        { name: "Poder/Conocimiento (Foucault) y Hegemonía (Gramsci)",
+          desc: "Dispositivos y consensos que norman sujetos y sentidos.",
+          src: "Saber-poder y hegemonía."
+        },
+        { name: "Justicia Social (Sen)",
+          desc: "Capacidades y reducción de injusticias efectivas.",
+          src: "Enfoque de capacidades."
+        },
+        {
+  name: "Enfoque interseccional",
+  desc: "Analiza la superposición de ejes de poder (género, raza, clase, etc.) y sus efectos materiales y emocionales; propone una praxis orientada a la justicia social y herramientas analíticas para mapear bienestar/malestar en contextos específicos.",
+  src: "Crenshaw (1989); Collins & Bilge (2019); Rodó-Zárate (2021)"
+},
+        { name: "Sistémico y Cibernético",
+          desc: "Totalidades, circularidad y retroalimentaciones.",
+          src: "TGS / cibernética."
+        },
+        {  name: "Enfoque memético",
+  desc: "Concibe los memes como unidades culturales que se replican por imitación y compiten por atención, explicando la propagación y evolución de ideas, prácticas y relatos en los sistemas sociales.",
+  src: "Dawkins (1993); Blackmore (2000)"
+},
+        { name: "Ecosistémico (Bioecológico)",
+          desc: "Interdependencia micro/meso/exo/macro/crono.",
+          src: "Modelo bioecológico."
+        },
+        { name: "Cambio Psicosocial",
+          desc: "Fases Beta–Alfa–Delta en el ciclo de cambio.",
+          src: "Teoría del cambio."
+        },
+        { name: "Funcionalismo (Durkheim/Merton)",
+          desc: "Funciones manifiestas/latentes y disfunciones.",
+          src: "Funcionalismo."
+        }
+        ,
+{ name: "Cognitivo-Conductual (TCC)",
+  desc: "Reestructuración cognitiva (Beck), disputa de creencias irracionales y modelo ABC (Ellis), e inoculación de estrés/autoinstrucciones (Meichenbaum). Terapias orientadas a objetivos con técnicas de exposición, relajación y entrenamiento en habilidades; eficacia ampliamente documentada.",
+  src: "Marco teórico TCCR: Beck/Ellis/Meichenbaum; técnicas TCC y evidencia."
+},
+{  name: "Enfoque cognitivo posracionalista",
+  desc: "Modelo de Guidano que entiende la mente como un sistema autoorganizado en continua evolución; integra emoción y narrativa para reorganizar el ‘sí-mismo’ más allá de la mera reestructuración de creencias.",
+  src: "Guidano (1994, 2018)"
+},
+{  name: "Enfoque narrativo de Bruner",
+  desc: "La narrativa como forma de pensamiento y construcción cultural del significado; posibilita ‘mundos posibles’, configura identidad y orienta la reflexión moral y práctica.",
+  src: "Bruner (1991, 1996, 2003)"
+},        
+{  name: "Terapia Narrativa (White y Epston)",
+  desc: "Enfoque colaborativo y posmoderno que separa a la persona del problema mediante externalización y utiliza mapas narrativos y conversaciones de re-autoría para co-construir relatos preferidos. Técnicas clave: preguntas de influencia relativa, re-membranza, desenlaces extraordinarios y ceremonias de definición. El objetivo es ampliar la agencia, rescatar historias alternativas y alinear la identidad con valores preferidos, reconfigurando la participación del consultante en su red relacional y sociocultural.",
+  src: "Marco teórico TCCR: La terapia narrativa de White y Epston; mapas narrativos, externalización y re-autoría (White, 2016; White y Epston, 1993)."
+},
+{ name: "Psicoterapia Cognitiva Narrativa",
+  desc: "Co-construcción y reconfiguración de historias personales para aumentar coherencia y complejidad narrativa; énfasis en subjetividad, diálogo y contexto sociocultural.",
+  src: "Marco teórico TCCR: Psicoterapia cognitiva narrativa (Gonçalves)."
+},
+      ]
+    },
+
+    { name: "El Cognosistema",
+      desc: "Entorno sistémico donde circulan y se organizan narrativas; multinivel, abierto y dinámico.",
+      src: "Concepto de Cognosistema.",
+      children: [
+        { name: "Definición general",
+          desc: "Trama relacional de significados que orienta percepción, evaluación y conducta.",
+          src: "Definición de Cognosistema."
+        },
+        { name: "Características centrales",
+          desc: "Apertura, retroalimentación, plasticidad y acoplamientos con contextos.",
+          src: "Rasgos sistémicos."
+        },
+        { name: "Niveles (micro/meso/exo/macro/crono)",
+          desc: "De interacciones cara a cara a marcos culturales y temporalidades históricas.",
+          src: "Descripción de niveles."
+        }
+      ]
+    },
+
+    { name: "Sistemas Narrativos Cognosistémicos",
+      desc: "Unidades organizadas de significado (relato, valores, normas) que coordinan identidades y prácticas.",
+      src: "Cap. sobre sistema narrativo.",
+      children: [
+        { name: "Definición y alcance",
+          desc: "Arquitecturas de sentido que moldean decisiones, vínculos y expectativas.",
+          src: "Definición operativa."
+        },
+        { name: "Propiedades",
+          desc: "Coherencia relativa, significatividad, plasticidad y adaptabilidad.",
+          src: "Rasgos del sistema narrativo."
+        },
+        { name: "Redes y acoplamientos",
+          desc: "Interconexión entre escalas y con otros sistemas sociales.",
+          src: "Acoplamientos."
+        },
+        { name: "Emoción y evaluación",
+          desc: "Las emociones median validación, rechazo y cambio narrativo.",
+          src: "Afectividad y evaluación."
+        },
+        { name: "Funciones",
+          desc: "Orientar acciones, regular expectativas y coordinar prácticas.",
+          src: "Funciones narrativas."
+        }
+      ]
+    },
+
+    { name: "Estructura Básica de un Sistema Narrativo Cognosistémico",
+      desc: "Ocho componentes interdependientes organizan la producción y circulación del sentido.",
+      src: "Estructura interna.",
+      children: [
+        { name: "1) Experiencia",
+          desc: "Vivencias (críticas o reiteradas) que sedimentan significados según intensidad, frecuencia e interpretación.",
+          src: "Experiencia."
+        },
+        { name: "2) Percepciones y emociones",
+          desc: "Filtros sensorial-afectivos que validan/erosionan relatos y gatillan cambio.",
+          src: "Percepción y afectividad."
+        },
+        { name: "3) Contexto",
+          desc: "Condiciones sociohistóricas, culturales e institucionales que enmarcan inteligibilidad y efectos.",
+          src: "Contextualización."
+        },
+        { name: "4) Contenido proposicional",
+          desc: "Proposiciones/afirmaciones que forman el núcleo semántico del relato.",
+          src: "Contenido semántico proposicional."
+        },
+        { name: "5) Evaluación cognitiva",
+          desc: "Procesamiento multiaxial (experiencia, contexto, emoción, cognición) que otorga coherencia.",
+          src: "Evaluación cognitiva."
+        },
+        { name: "6) Actitud epistémica",
+          desc: "Criterios de validez/evidencia y disposición al cambio conceptual.",
+          src: "Base epistémica."
+        },
+        { name: "7) Propósito narrativo",
+          desc: "Intencionalidad práctica (orientar, justificar, disputar, transformar).",
+          src: "Teleología del relato."
+        },
+        { name: "8) Función narrativa",
+          desc: "Efectos reguladores sobre identidad, vínculo y coordinación social.",
+          src: "Funciones prácticas."
+        }
+      ]
+    },
+
+    { name: "Sistemas Narrativos Cognosistémicos — Dinámica del Cambio",
+      desc: "Transformaciones explicadas por las fases Beta (estabilidad), Alfa (crisis) y Delta (reorganización).",
+      src: "Modelo Beta–Alfa–Delta.",
+      children: [
+        { name: "Fase Beta (estabilidad)",
+          desc: "Coherencia y aceptación amplia; ajustes graduales.",
+          src: "Rasgos de Beta."
+        },
+        { name: "Fase Alfa (crisis)",
+          desc: "Aumento de tensiones y cuestionamientos; fragmentación.",
+          src: "Rasgos de Alfa."
+        },
+        { name: "Fase Delta (reorganización)",
+          desc: "Emergencia de nuevos significados y reordenamientos.",
+          src: "Rasgos de Delta."
+        }
+      ]
+    },
+
+    { name: "Jerarquía de las Narrativas en el Cognosistema",
+      desc: "Estratos de poder/legitimidad que ordenan circulación y reconocimiento de relatos.",
+      src: "Jerarquía narrativa.",
+      children: [
+        { name: "Poder narrativo y estratificación",
+          desc: "Gradación desde relatos subyugados a hegemónicos, según influencia y legitimidad.",
+          src: "Estratificación del poder narrativo.",
+          children: [
+            { name: "Subyugadas",
+              desc: "Relatos marginados con baja incidencia y escaso reconocimiento público.",
+              src: "Nivel subyugado."
+            },
+            { name: "Resignadas",
+              desc: "Coexistencia con el orden dominante sin disputa abierta.",
+              src: "Aceptación/resignación."
+            },
+            { name: "Adaptativas",
+              desc: "Ajustes pragmáticos al marco para ganar viabilidad.",
+              src: "Adaptación."
+            },
+            { name: "Resilientes",
+              desc: "Sostienen identidad semántica pese a fricciones o crisis.",
+              src: "Resiliencia narrativa."
+            },
+            { name: "Desafiantes",
+              desc: "Cuestionan marcos dominantes y promueven cambios.",
+              src: "Disputa abierta."
+            },
+            { name: "Dominantes emergentes",
+              desc: "Relatos en ascenso con alta difusión y anclaje institucional.",
+              src: "Ascenso hacia hegemonía."
+            },
+            { name: "Hegemónicas",
+              desc: "Definen marcos interpretativos como “lo dado”.",
+              src: "Narrativas hegemónicas."
+            }
+          ]
+        },
+        { name: "Movilidad y desplazamientos",
+          desc: "Ascensos, descensos y traslados laterales entre estratos.",
+          src: "Dinámica de movilidad.",
+          children: [
+            { name: "Ascendentes",
+              desc: "Difusión y alianzas fortalecen legitimidad.",
+              src: "Mecanismos de ascenso."
+            },
+            { name: "Descendentes",
+              desc: "Pérdida de coherencia o contraargumentos eficaces debilitan el relato.",
+              src: "Mecanismos de descenso."
+            },
+            { name: "Horizontales",
+              desc: "Traslados entre campos sin variar el nivel jerárquico.",
+              src: "Desplazamientos laterales."
+            }
+          ]
+        },
+        { name: "Intervención y modificación del poder narrativo",
+          desc: "Diagnóstico, mediación y diseño narrativo para alterar distribuciones de poder.",
+          src: "Estrategias de intervención."
+        }
+      ]
+    },
+
+    { name: "Las Capas Cognosistémicas",
+      desc: "Estratos de significado permeables con fricciones y movimientos que reconfiguran el sistema.",
+      src: "Capas/estratos del Cognosistema.",
+      children: [
+        { name: "Capas/estratos de significado",
+          desc: "Niveles semánticos con distinto grado de abstracción e incidencia.",
+          src: "Conceptualización de capas."
+        },
+        { name: "Permeabilidad y fricciones",
+          desc: "Intercambios entre capas con resistencias, tensiones y acoples.",
+          src: "Permeabilidad/fricción."
+        },
+        { name: "Reconfiguraciones del Cognosistema",
+          desc: "Reordenamientos de arquitectura narrativa por crisis, alianzas y desplazamientos.",
+          src: "Procesos de reconfiguración."
+        }
+      ]
+    },
+
+    { name: "El “Meme” como Vehículo de Significados en la TCCR",
+      desc: "Unidad cultural de significación que incide en difusión, integración y mutación de relatos.",
+      src: "Meme cognosistémico.",
+      children: [
+        { name: "Concepto y componentes",
+          desc: "Núcleo semántico y cuerpo narrativo con capacidad de réplica, variación y selección.",
+          src: "Definición y elementos del meme."
+        },
+        { name: "Transmisión internarrativa",
+          desc: "Circulación entre niveles y contextos que favorece alineamientos e integración.",
+          src: "Difusión e integración."
+        },
+        { name: "Mutación y evolución",
+          desc: "Recombinación y deriva que resemantizan repertorios culturales.",
+          src: "Variación/mutación."
+        },
+        { name: "Relación con jerarquías narrativas",
+          desc: "Cataliza ascensos o erosiona hegemonías según ecosistema y bastiones.",
+          src: "Interacción con jerarquías."
+        }
+      ]
+    },
+
+    { name: "Clasificación Básica de Tipos de Sistemas Narrativo",
+      desc: "Tipología para ordenar diversidad de sistemas presentes en la vida social.",
+      src: "Clasificación general.",
+      children: [
+        { name: "Intrapersonales",
+          desc: "Relatos identitarios, autoperceptivos y autovalorativos.",
+          src: "Ámbito personal."
+        },
+        { name: "Extrapersonales (familiares, grupales, comunitarios)",
+          desc: "Relatos interpersonales que estructuran pertenencias y normas.",
+          src: "Ámbitos relacionales."
+        },
+        { name: "Organizacionales (institucionales, económicos, mediáticos)",
+          desc: "Narrativas de misión, mercado y medios que estabilizan prácticas.",
+          src: "Instituciones/mercado/medios."
+        },
+        { name: "Socioculturales (políticos, religiosos, jurídicos…)",
+          desc: "Marcos ideológico-normativos de legitimidad y ciudadanía.",
+          src: "Sistemas socioculturales."
+        },
+        { name: "Cronológicos (secuenciales, prospectivos)",
+          desc: "Relatos del tiempo (trayectoria/anticipación) que guían continuidad y proyecto.",
+          src: "Dimensión temporal."
+        }
+      ]
+    }
+  ]
+};
+
+/* ===== Creación de elementos ===== */
+const treeHost = document.getElementById('tree');
+function el(tag, attrs={}, ...children){
+  const e = document.createElement(tag);
+  for (const [k,v] of Object.entries(attrs)){
+    if (k === 'class') e.className = v;
+    else if (k.startsWith('on') && typeof v === 'function') e.addEventListener(k.slice(2), v);
+    else if (k === 'html') e.innerHTML = v;
+    else e.setAttribute(k,v);
+  }
+  for (const c of children){
+    if (c==null) continue;
+    e.appendChild(typeof c === 'string' ? document.createTextNode(c) : c);
+  }
+  return e;
+}
+
+/* ===== Render del árbol (UL/LI) ===== */
+function renderNode(node){
+  const hasKids = Array.isArray(node.children) && node.children.length>0;
+  const li = el('li', { class: hasKids ? '' : 'leaf' });
+
+  const togg = el('button', { class:'toggle', title: hasKids ? 'Abrir/cerrar' : 'Nodo' });
+  togg.innerHTML = hasKids
+    ? `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M8 5l8 7-8 7"/></svg>`
+    : `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="2"/></svg>`;
+
+  const info = el('button', { class:'info', title:'Descripción' },
+    el('span', { html:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><line x1="12" y1="16" x2="12" y2="12"/><line x1="12" y1="8" x2="12" y2="8"/></svg>' })
+  );
+
+  const pill = el('div', { class:'node' },
+    togg,
+    el('span', { class:'title font-semibold' }, dec(node.name||'')),
+    info
+  );
+
+  const details = el('div', { class:'details' },
+    el('div', {}, dec(node.desc||'—')),
+    el('div', { class:'src' }, 'Fuente: ', dec(node.src||'—'))
+  );
+
+  const header = el('div', {}, pill);
+  li.appendChild(header);
+  li.appendChild(details);
+
+  let ul;
+  if(hasKids){
+    ul = el('ul');
+    node.children.forEach(ch => ul.appendChild(renderNode(ch)));
+    ul.classList.add('collapsed');
+    li.appendChild(ul);
+  }
+
+  // Interacciones
+  info.addEventListener('click', ()=> details.classList.toggle('open'));
+  if(hasKids){
+    const toggleChildren = ()=> ul.classList.toggle('collapsed');
+    togg.addEventListener('click', toggleChildren);
+    pill.querySelector('.title').addEventListener('click', toggleChildren);
+  }
+
+  return li;
+}
+
+function render(root){
+  treeHost.innerHTML='';
+  const ul = el('ul');
+  ul.appendChild(renderNode(root));
+  treeHost.appendChild(ul);
+}
+render(data);
+// Vista inicial: colapsar TODAS las sub-ramas y abrir solo el primer nivel
+document.querySelectorAll('#tree ul ul').forEach(ul => ul.classList.add('collapsed'));
+const rootList = document.querySelector('#tree > ul > li > ul');
+if (rootList) rootList.classList.remove('collapsed');
+
+/* ===== Búsqueda / Controles globales ===== */
+const q = document.getElementById('search');
+const clear = document.getElementById('reset');
+const openAll = document.getElementById('expandAll');
+const closeAll = document.getElementById('collapseAll');
+
+q.addEventListener('input', ()=>{
+  const term = q.value.trim().toLowerCase();
+  document.querySelectorAll('.tree li').forEach(li=>{
+    const text = li.textContent.toLowerCase();
+    li.style.display = term ? (text.includes(term) ? '' : 'none') : '';
+  });
+ // Mantener visible solo el primer nivel durante la búsqueda
+const rootList = document.querySelector('#tree > ul > li > ul');
+if (rootList) rootList.classList.remove('collapsed');
+});
+clear.addEventListener('click', ()=>{
+  q.value=''; q.dispatchEvent(new Event('input'));
+  document.querySelectorAll('.details').forEach(d=>d.classList.remove('open'));
+  document.querySelectorAll('#tree ul ul').forEach(ul=>ul.classList.add('collapsed'));
+  const rootList2 = document.querySelector('#tree > ul > li > ul');
+if (rootList2) rootList2.classList.remove('collapsed');
+});
+openAll.addEventListener('click', ()=>{
+  document.querySelectorAll('#tree ul ul').forEach(ul=>ul.classList.remove('collapsed'));
+});
+closeAll.addEventListener('click', ()=>{
+  document.querySelectorAll('#tree ul ul').forEach(ul=>ul.classList.add('collapsed'));
+});
+</script>
+</body>
+</html>
